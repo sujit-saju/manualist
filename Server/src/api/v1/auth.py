@@ -1,13 +1,13 @@
-from typing import Annotated, cast
+from typing import cast
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Request, Response, status
 from fastapi.responses import JSONResponse
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jwt.exceptions import InvalidTokenError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from src.api.dependencies import CurrentUser
+from src.api.errors import error_response
 from src.core.config import Settings
-from src.core.security import create_access_token, decode_access_token
+from src.core.security import create_access_token
 from src.schemas.auth import (
     LoginRequest,
     LoginResponse,
@@ -19,7 +19,6 @@ from src.services.auth import (
     InvalidCredentialsError,
     RefreshSession,
     create_refresh_session,
-    get_current_user,
     login_user,
     register_user,
     revoke_refresh_session,
@@ -27,7 +26,6 @@ from src.services.auth import (
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-bearer_auth = HTTPBearer(auto_error=False)
 REFRESH_COOKIE_NAME = "manualist_refresh"
 REFRESH_COOKIE_PATH = "/api/v1/auth"
 
@@ -51,20 +49,6 @@ def _session_response(
     return LoginResponse(access_token=access_token)
 
 
-def _error(request: Request, status_code: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse(
-        status_code=status_code,
-        content={
-            "error": {
-                "code": code,
-                "message": message,
-                "details": {},
-                "request_id": request.state.request_id,
-            }
-        },
-    )
-
-
 @router.post(
     "/register",
     status_code=status.HTTP_201_CREATED,
@@ -79,12 +63,14 @@ async def register(
 ) -> RegisterResponse | JSONResponse:
     engine = cast(AsyncEngine | None, request.app.state.db_engine)
     if engine is None:
-        return _error(request, 503, "DATABASE_UNAVAILABLE", "Database not configured")
+        return error_response(
+            request, 503, "DATABASE_UNAVAILABLE", "Database not configured"
+        )
 
     try:
         return await register_user(engine, payload.email, payload.password)
     except DuplicateEmailError:
-        return _error(
+        return error_response(
             request, 409, "EMAIL_ALREADY_REGISTERED", "Email already registered"
         )
 
@@ -101,13 +87,15 @@ async def login(
     settings = cast(Settings, request.app.state.settings)
     secret_key = settings.secret_key
     if engine is None or secret_key is None:
-        return _error(request, 503, "AUTH_UNAVAILABLE", "Login is unavailable")
+        return error_response(request, 503, "AUTH_UNAVAILABLE", "Login is unavailable")
 
     dummy_hash = cast(str, request.app.state.dummy_password_hash)
     try:
         user_id = await login_user(engine, payload.email, payload.password, dummy_hash)
     except InvalidCredentialsError:
-        return _error(request, 401, "INVALID_CREDENTIALS", "Invalid email or password")
+        return error_response(
+            request, 401, "INVALID_CREDENTIALS", "Invalid email or password"
+        )
 
     session = await create_refresh_session(
         engine, user_id, settings.refresh_token_ttl_days
@@ -128,7 +116,9 @@ async def refresh(request: Request, response: Response) -> LoginResponse | JSONR
     settings = cast(Settings, request.app.state.settings)
     secret_key = settings.secret_key
     if engine is None or secret_key is None:
-        return _error(request, 503, "AUTH_UNAVAILABLE", "Authentication is unavailable")
+        return error_response(
+            request, 503, "AUTH_UNAVAILABLE", "Authentication is unavailable"
+        )
 
     token = request.cookies.get(REFRESH_COOKIE_NAME)
     try:
@@ -136,7 +126,7 @@ async def refresh(request: Request, response: Response) -> LoginResponse | JSONR
             raise InvalidCredentialsError
         session = await rotate_refresh_session(engine, token)
     except InvalidCredentialsError:
-        return _error(
+        return error_response(
             request, 401, "INVALID_REFRESH_TOKEN", "Missing or invalid refresh token"
         )
 
@@ -153,7 +143,9 @@ async def logout(request: Request) -> Response:
     if token:
         engine = cast(AsyncEngine | None, request.app.state.db_engine)
         if engine is None:
-            return _error(request, 503, "AUTH_UNAVAILABLE", "Logout is unavailable")
+            return error_response(
+                request, 503, "AUTH_UNAVAILABLE", "Logout is unavailable"
+            )
         await revoke_refresh_session(engine, token)
 
     settings = cast(Settings, request.app.state.settings)
@@ -176,27 +168,5 @@ async def logout(request: Request) -> Response:
         503: {"description": "Authentication unavailable"},
     },
 )
-async def me(
-    request: Request,
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_auth)],
-) -> RegisterResponse | JSONResponse:
-    engine = cast(AsyncEngine | None, request.app.state.db_engine)
-    settings = cast(Settings, request.app.state.settings)
-    secret_key = settings.secret_key
-    if engine is None or secret_key is None:
-        return _error(request, 503, "AUTH_UNAVAILABLE", "Authentication is unavailable")
-
-    try:
-        if credentials is None:
-            raise InvalidCredentialsError
-
-        user_id = decode_access_token(
-            credentials.credentials, secret_key.get_secret_value()
-        )
-        return await get_current_user(engine, user_id)
-    except (InvalidTokenError, InvalidCredentialsError, ValueError):
-        response = _error(
-            request, 401, "INVALID_TOKEN", "Missing or invalid access token"
-        )
-        response.headers["WWW-Authenticate"] = "Bearer"
-        return response
+async def me(user: CurrentUser) -> RegisterResponse:
+    return user

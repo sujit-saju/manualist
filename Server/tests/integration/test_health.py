@@ -1,11 +1,14 @@
 """HTTP checks for the health endpoints."""
 
+import asyncio
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from src.api.v1 import health
 from src.core.config import Settings
 from src.main import create_app
+from src.services import readiness
 
 
 @pytest.mark.asyncio
@@ -61,3 +64,22 @@ async def test_readiness(
         error = response.json()["error"]
         assert error["details"]["postgres"] == "unavailable"
         assert error["request_id"] == "test-ready"
+
+
+@pytest.mark.asyncio
+async def test_readiness_reports_a_timed_out_dependency(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def slow_postgres(_url: str) -> bool:
+        await asyncio.Future()
+        return True
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://localhost/test")
+    monkeypatch.setenv("READINESS_TIMEOUT_SECONDS", "0.01")
+    monkeypatch.setattr(readiness, "_postgres_ready", slow_postgres)
+    transport = ASGITransport(app=create_app())
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/api/v1/health/ready")
+
+    assert response.status_code == 503
+    assert response.json()["error"]["details"]["postgres"] == "unavailable"

@@ -78,7 +78,7 @@
 | Framework | React 18 + Vite |
 | Routing | React Router |
 | Server state | TanStack Query |
-| Client state | Zustand (only for UI state; never duplicate server state) |
+| Client state | Redux Toolkit (shared client state; server data stays in TanStack Query) |
 | Forms / validation | React Hook Form + Zod |
 | Styling | Tailwind CSS (no inline style objects except dynamic values) |
 | API client | Typed client generated from the backend OpenAPI schema (`openapi-typescript` + thin `fetch` wrapper) |

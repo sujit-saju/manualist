@@ -1,5 +1,13 @@
 # Decision records
 
+## ADR-005: Use Redux Toolkit for shared frontend state
+
+- Date: 2026-11-27
+- Status: accepted
+- Context: The UI needs shared session status and the project owner requested Redux.
+- Decision: Use Redux Toolkit in place of Zustand. Keep form values and validation in React Hook Form and Zod, and keep server data in TanStack Query.
+- Consequences: The auth slice tracks sign-in status. Passwords stay in the form and access tokens stay in memory outside the store.
+
 ## ADR-001: Package the server with Hatchling and serve it with Uvicorn
 
 - Date: 2026-11-24

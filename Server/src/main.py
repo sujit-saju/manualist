@@ -1,20 +1,20 @@
 """FastAPI application factory."""
 
 import asyncio
-from secrets import token_urlsafe
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from starlette.middleware.base import BaseHTTPMiddleware
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from secrets import token_urlsafe
 
-from sqlalchemy.ext.asyncio import create_async_engine
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.ext.asyncio import create_async_engine
+from starlette.middleware.base import BaseHTTPMiddleware
 
-from src.api.v1.health import router as health_router
+from src.api.dependencies import AuthenticationError, handle_authentication_error
 from src.api.v1.auth import router as auth_router
+from src.api.v1.health import router as health_router
 from src.core.config import Settings
 from src.core.logging import configure_logging, log_request
 from src.core.security import hash_password
@@ -45,6 +45,8 @@ def create_app() -> FastAPI:
         openapi_url=openapi_url,
         lifespan=lifespan,
     )
+    app.add_exception_handler(AuthenticationError, handle_authentication_error)
+
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(
         request: Request, exc: RequestValidationError
@@ -65,6 +67,7 @@ def create_app() -> FastAPI:
                 }
             },
         )
+
     app.state.settings = settings
     app.include_router(health_router, prefix="/api/v1")
     app.include_router(auth_router, prefix="/api/v1")

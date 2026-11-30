@@ -1,0 +1,11 @@
+:root {
+  --color-canvas: #f7f6f2;
+  --color-surface: #ffffff;
+  --color-ink: #202824;
+  --color-muted: #58635d;
+  --color-accent: #185a50;
+  --color-accent-hover: #12473f;
+  --color-field-border: #78847d;
+  --color-divider: #dcded5;
+  --color-error: #a62b24;
+}
